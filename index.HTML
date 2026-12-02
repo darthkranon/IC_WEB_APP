@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de préstamo con interés compuesto</title>
+<style>
+  :root {
+    --fondo: #eef2f4;
+    --tinta: #14212b;
+    --suave: #5a6b78;
+    --linea: #c9d3d9;
+    --panel: #ffffff;
+    --acento: #f2c230;
+    --error: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--fondo);
+    color: var(--tinta);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    display: grid;
+    place-items: start center;
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+  main { width: 100%; max-width: 30rem; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .5rem; }
+  .intro { color: var(--suave); margin: 0 0 1.5rem; }
+  form, .resultado {
+    background: var(--panel);
+    border: 1px solid var(--linea);
+    border-radius: 6px;
+    padding: 1.25rem;
+  }
+  label { display: block; font-weight: 600; margin-bottom: .25rem; }
+  .ayuda { display: block; font-weight: 400; font-size: .85rem; color: var(--suave); }
+  .campo { margin-bottom: 1.1rem; }
+  input {
+    width: 100%;
+    font: inherit;
+    padding: .6rem .7rem;
+    border: 1px solid var(--linea);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--tinta);
+  }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
+  button {
+    width: 100%;
+    font: inherit;
+    font-weight: 700;
+    padding: .75rem;
+    border: 0;
+    border-radius: 4px;
+    background: var(--acento);
+    color: var(--tinta);
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(.95); }
+  #error { color: var(--error); min-height: 1.4rem; margin: 0 0 .75rem; font-size: .9rem; }
+  .resultado { margin-top: 1rem; border-top: 6px solid var(--acento); }
+  .resultado[hidden] { display: none; }
+  .cuota-label { margin: 0; color: var(--suave); }
+  .cuota { font-size: 2.4rem; font-weight: 700; margin: 0 0 1rem; line-height: 1.1; }
+  dl { margin: 0; }
+  dl div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--linea); }
+  dt { color: var(--suave); }
+  dd { margin: 0; font-weight: 600; text-align: right; }
+  .nota { font-size: .8rem; color: var(--suave); margin-top: 1.25rem; }
+  @media (prefers-reduced-motion: no-preference) { button { transition: filter .15s; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Calculadora de préstamo</h1>
+  <p class="intro">Calcula la cuota mensual y el total a pagar con interés compuesto, usando la tasa de usura de Colombia como tope.</p>
+
+  <form id="form" novalidate>
+    <div class="campo">
+      <label for="monto">Valor del préstamo (COP)</label>
+      <input id="monto" type="number" inputmode="decimal" min="1" step="any" value="10000000" required>
+    </div>
+    <div class="campo">
+      <label for="meses">Plazo (meses)</label>
+      <input id="meses" type="number" inputmode="numeric" min="1" max="360" step="1" value="24" required>
+    </div>
+    <div class="campo">
+      <label for="tasa">Tasa de interés efectiva anual (%)
+        <span class="ayuda" id="ayuda-tasa"></span>
+      </label>
+      <input id="tasa" type="number" inputmode="decimal" min="0" step="0.01" required>
+    </div>
+    <p id="error" role="alert"></p>
+    <button type="submit">Calcular</button>
+  </form>
+
+  <section class="resultado" id="resultado" hidden aria-live="polite">
+    <p class="cuota-label">Cuota mensual</p>
+    <p class="cuota" id="cuota"></p>
+    <dl>
+      <div><dt>Total a pagar</dt><dd id="total"></dd></div>
+      <div><dt>Total de intereses</dt><dd id="intereses"></dd></div>
+      <div><dt>Tasa mensual equivalente</dt><dd id="mensual"></dd></div>
+    </dl>
+  </section>
+
+  <p class="nota">Resultado informativo con cuota fija. No incluye seguros, comisiones ni otros costos del crédito.</p>
+</main>
+
+<script>
+  // Tope de usura (% efectivo anual, crédito de consumo y ordinario).
+  // La Superfinanciera lo certifica cada mes: actualiza estos dos valores.
+  const USURA_EA = 29.27;
+  const USURA_PERIODO = "diciembre de 2026";
+
+  const $ = (id) => document.getElementById(id);
+  const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
+  $("tasa").value = USURA_EA;
+  $("tasa").max = USURA_EA;
+  $("ayuda-tasa").textContent = "Máximo legal: " + USURA_EA.toString().replace(".", ",") + " % (" + USURA_PERIODO + ")";
+
+  $("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const P = parseFloat($("monto").value);
+    const n = parseInt($("meses").value, 10);
+    const ea = parseFloat($("tasa").value);
+    const error = $("error");
+    error.textContent = "";
+    $("resultado").hidden = true;
+
+    if (!(P > 0)) { error.textContent = "Ingresa un valor de préstamo mayor que cero."; return; }
+    if (!(n >= 1 && n <= 360)) { error.textContent = "El plazo debe estar entre 1 y 360 meses."; return; }
+    if (!(ea >= 0)) { error.textContent = "Ingresa una tasa válida."; return; }
+    if (ea > USURA_EA) {
+      error.textContent = "La tasa supera el límite de usura vigente (" + USURA_EA.toString().replace(".", ",") + " % E.A.).";
+      return;
+    }
+
+    // Tasa efectiva anual -> tasa efectiva mensual (interés compuesto)
+    const i = Math.pow(1 + ea / 100, 1 / 12) - 1;
+    // Cuota fija: C = P * i / (1 - (1 + i)^-n)
+    const cuota = i === 0 ? P / n : (P * i) / (1 - Math.pow(1 + i, -n));
+    const total = cuota * n;
+
+    $("cuota").textContent = cop.format(cuota);
+    $("total").textContent = cop.format(total);
+    $("intereses").textContent = cop.format(total - P);
+    $("mensual").textContent = (i * 100).toFixed(4).replace(".", ",") + " %";
+    $("resultado").hidden = false;
+  });
+</script>
+</body>
+</html>
